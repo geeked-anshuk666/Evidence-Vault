@@ -836,7 +836,6 @@ async function init() {
   });
 
   try {
-    await waitForDevvit();
     diag.innerText = 'Authenticating…';
     const res = await fetch('/api/vault-records');
     diag.innerText = 'HTTP ' + res.status;

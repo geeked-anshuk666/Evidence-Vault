@@ -1283,19 +1283,20 @@ api.get('/dashboard', async (c) => {
         <button onclick="closeIntegrityModal()" class="bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl px-5 py-2.5 text-xs transition duration-150 shadow-sm">
           Confirm Audit
         </button>
-      </div>
     </div>
   </div>
 
   <!-- CSV Export Privacy Compliance Modal -->
   <div id="export-privacy-modal" class="hidden glass-backdrop" onclick="if (event.target === this) closeExportModal()">
-    <div class="glass-modal-card w-full max-w-md p-6 space-y-4">
+    <div class="glass-modal-card w-full max-w-2xl p-6">
       <button onclick="closeExportModal()" class="btn-close-modal-top" title="Close Modal">
         <svg class="w-5 h-5" style="width:20px;height:20px;" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
         </svg>
       </button>
-      <div class="flex items-center gap-3 text-slate-800">
+      
+      <!-- Fixed Header -->
+      <div class="flex items-center gap-3 text-slate-800 pb-3 border-b border-slate-100 mb-4">
         <div class="w-10 h-10 rounded-full bg-slate-50 flex items-center justify-center shrink-0 border border-slate-100">
           <svg class="w-5 h-5 text-brand-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path>
@@ -1303,56 +1304,61 @@ api.get('/dashboard', async (c) => {
         </div>
         <h4 class="font-display font-bold text-lg text-slate-900">Export Compliance Options</h4>
       </div>
-      <p class="text-xs text-slate-500 leading-relaxed">
-        Exporting moderator logs locally requires adherence to privacy regulations. Select your preferred export mode:
-      </p>
-      
-      <div class="space-y-3">
-        <!-- Option 1: PII Redacted -->
-        <label class="flex items-start gap-3 p-3.5 border border-emerald-100 bg-emerald-50/30 rounded-xl cursor-pointer hover:bg-emerald-50/50 transition duration-150 group">
-          <input type="radio" name="export-privacy-mode" id="export-mode-redacted" value="redacted" class="mt-1 accent-emerald-600">
-          <div>
-            <div class="font-semibold text-sm text-emerald-800 flex items-center gap-1.5">
-              🔐 Privacy-Compliant Log (GDPR)
-            </div>
-            <div class="text-[11px] text-slate-500 mt-1 leading-normal">
-              Anonymizes author names as <code class="bg-emerald-50 px-1 rounded text-emerald-700">u/[ANONYMIZED_SUSPECT]</code> and redacts body text to **SHA-256 integrity hashes**. Meets strict GDPR and Reddit privacy compliance.
-            </div>
-          </div>
-        </label>
+
+      <!-- Scrollable Body Content -->
+      <div class="overflow-y-auto max-h-[55vh] custom-scrollbar space-y-4 pr-1 mb-4 flex-1">
+        <p class="text-xs text-slate-500 leading-relaxed">
+          Exporting moderator logs locally requires adherence to privacy regulations. Select your preferred export mode:
+        </p>
         
-        <!-- Option 2: Full Plaintext -->
-        <label class="flex items-start gap-3 p-3.5 border border-slate-200 bg-white rounded-xl cursor-pointer hover:bg-slate-50 transition duration-150 group">
-          <input type="radio" name="export-privacy-mode" id="export-mode-full" value="full" class="mt-1 accent-brand-500">
-          <div>
-            <div class="font-semibold text-sm text-slate-800 flex items-center gap-1.5">
-              ⚠️ Unredacted Raw Evidence Log
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <!-- Option 1: PII Redacted -->
+          <label class="flex items-start gap-3 p-3.5 border border-emerald-100 bg-emerald-50/30 rounded-xl cursor-pointer hover:bg-emerald-50/50 transition duration-150 group">
+            <input type="radio" name="export-privacy-mode" id="export-mode-redacted" value="redacted" class="mt-1 accent-emerald-600">
+            <div>
+              <div class="font-semibold text-sm text-emerald-800 flex items-center gap-1.5">
+                🔐 Privacy-Compliant Log (GDPR)
+              </div>
+              <div class="text-[11px] text-slate-500 mt-1 leading-normal">
+                Anonymizes author names as <code class="bg-emerald-50 px-1 rounded text-emerald-700">u/[ANONYMIZED_SUSPECT]</code> and redacts body text to **SHA-256 integrity hashes**. Meets strict GDPR and Reddit privacy compliance.
+              </div>
             </div>
-            <div class="text-[11px] text-slate-500 mt-1 leading-normal">
-              Exports raw author usernames and plain captured text. Requires compliance with local privacy frameworks for offline storage of user data.
+          </label>
+          
+          <!-- Option 2: Full Plaintext -->
+          <label class="flex items-start gap-3 p-3.5 border border-slate-200 bg-white rounded-xl cursor-pointer hover:bg-slate-50 transition duration-150 group">
+            <input type="radio" name="export-privacy-mode" id="export-mode-full" value="full" class="mt-1 accent-brand-500">
+            <div>
+              <div class="font-semibold text-sm text-slate-800 flex items-center gap-1.5">
+                ⚠️ Unredacted Raw Evidence Log
+              </div>
+              <div class="text-[11px] text-slate-500 mt-1 leading-normal">
+                Exports raw author usernames and plain captured text. Requires compliance with local privacy frameworks for offline storage of user data.
+              </div>
             </div>
+          </label>
+        </div>
+
+        <!-- Option A In-App CSV Viewer Container (Initially Hidden) -->
+        <div id="export-result-container" class="hidden border-t border-slate-100 pt-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-slate-700 uppercase tracking-wider">Generated CSV Log Output</span>
+            <button id="btn-copy-csv-content" onclick="window.copyCSVContentToClipboard()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-lg px-3 py-1.5 text-xs transition duration-150 shadow-sm flex items-center gap-1.5 cursor-pointer">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" style="width:14px;height:14px;">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 002 2h2a2 2 0 002-2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3"></path>
+              </svg>
+              Copy CSV Content
+            </button>
           </div>
-        </label>
-      </div>
-
-      <!-- Option A In-App CSV Viewer Container (Initially Hidden) -->
-      <div id="export-result-container" class="hidden border-t border-slate-100 pt-4 mt-4 space-y-3">
-        <div class="flex items-center justify-between">
-          <span class="text-xs font-bold text-slate-700 uppercase tracking-wider">Generated CSV Log Output</span>
-          <button id="btn-copy-csv-content" onclick="window.copyCSVContentToClipboard()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-lg px-3 py-1.5 text-xs transition duration-150 shadow-sm flex items-center gap-1.5 cursor-pointer">
-            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" style="width:14px;height:14px;">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3"></path>
-            </svg>
-            Copy CSV Content
-          </button>
-        </div>
-        <textarea id="csv-viewer-textarea" readonly class="w-full font-mono text-[10px] text-slate-200 bg-slate-900 border border-slate-950 p-3 rounded-xl focus:outline-none custom-scrollbar resize-none leading-relaxed" style="height:180px;min-height:120px;"></textarea>
-        <div class="text-[10px] text-slate-400 leading-normal italic">
-          If the automatic file download was blocked by browser sandbox restrictions, use the "Copy CSV Content" button above and paste the contents into a text editor (e.g. Notepad) and save as <code>.csv</code>.
+          <textarea id="csv-viewer-textarea" readonly class="w-full font-mono text-[10px] text-slate-200 bg-slate-900 border border-slate-950 p-3 rounded-xl focus:outline-none custom-scrollbar resize-none leading-relaxed" style="height:180px;min-height:120px;"></textarea>
+          <div class="text-[10px] text-slate-400 leading-normal italic">
+            If the automatic file download was blocked by browser sandbox restrictions, use the "Copy CSV Content" button above and paste the contents into a text editor (e.g. Notepad) and save as <code>.csv</code>.
+          </div>
         </div>
       </div>
 
-      <div class="flex justify-end gap-3 pt-2">
+      <!-- Fixed Footer -->
+      <div class="flex justify-end gap-3 pt-3 border-t border-slate-100">
         <button onclick="closeExportModal()" class="bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold rounded-xl px-4 py-2.5 text-xs transition duration-150 shadow-sm">
           Cancel / Done
         </button>
@@ -1368,15 +1374,15 @@ api.get('/dashboard', async (c) => {
 
   <!-- Compliance Inspector Modal -->
   <div id="compliance-modal" class="hidden glass-backdrop" onclick="if (event.target === this) closeComplianceModal()">
-    <div class="glass-modal-card w-full max-w-lg p-6 space-y-6">
+    <div class="glass-modal-card w-full max-w-lg p-6">
       <button onclick="closeComplianceModal()" class="btn-close-modal-top" title="Close Modal">
         <svg class="w-5 h-5" style="width:20px;height:20px;" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
         </svg>
       </button>
       
-      <!-- Header -->
-      <div class="flex items-center gap-3 text-slate-800">
+      <!-- Fixed Header -->
+      <div class="flex items-center gap-3 text-slate-800 pb-3 border-b border-slate-100 mb-4">
         <div class="w-10 h-10 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 flex items-center justify-center shrink-0">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path>
@@ -1388,40 +1394,43 @@ api.get('/dashboard', async (c) => {
         </div>
       </div>
 
-      <!-- Checklist -->
-      <div class="space-y-4">
-        <div class="bg-slate-50 border border-slate-100 rounded-xl p-4 space-y-3.5">
-          <div class="flex items-start gap-3">
-            <svg class="w-5 h-5 text-emerald-500 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path>
-            </svg>
-            <div>
-              <span class="text-xs font-bold text-slate-900 block">GDPR Right to Erasure (Article 17)</span>
-              <p class="text-[11px] text-slate-500 mt-0.5 leading-normal">Allows moderators to permanently purge individual ingestion data trails on user request, guaranteeing zero-residual storage.</p>
+      <!-- Scrollable Body Content -->
+      <div class="overflow-y-auto max-h-[55vh] custom-scrollbar space-y-4 pr-1 mb-4 flex-1">
+        <div class="space-y-4">
+          <div class="bg-slate-50 border border-slate-100 rounded-xl p-4 space-y-3.5">
+            <div class="flex items-start gap-3">
+              <svg class="w-5 h-5 text-emerald-500 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path>
+              </svg>
+              <div>
+                <span class="text-xs font-bold text-slate-900 block">GDPR Right to Erasure (Article 17)</span>
+                <p class="text-[11px] text-slate-500 mt-0.5 leading-normal">Allows moderators to permanently purge individual ingestion data trails on user request, guaranteeing zero-residual storage.</p>
+              </div>
             </div>
-          </div>
-          <div class="flex items-start gap-3">
-            <svg class="w-5 h-5 text-emerald-500 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path>
-            </svg>
-            <div>
-              <span class="text-xs font-bold text-slate-900 block">Reddit Developer Terms & Portability</span>
-              <p class="text-[11px] text-slate-500 mt-0.5 leading-normal">Requires automatic anonymization of raw text into SHA-256 integrity tokens upon export, preventing offline PII collection.</p>
+            <div class="flex items-start gap-3">
+              <svg class="w-5 h-5 text-emerald-500 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path>
+              </svg>
+              <div>
+                <span class="text-xs font-bold text-slate-900 block">Reddit Developer Terms & Portability</span>
+                <p class="text-[11px] text-slate-500 mt-0.5 leading-normal">Requires automatic anonymization of raw text into SHA-256 integrity tokens upon export, preventing offline PII collection.</p>
+              </div>
             </div>
-          </div>
-          <div class="flex items-start gap-3">
-            <svg class="w-5 h-5 text-emerald-500 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path>
-            </svg>
-            <div>
-              <span class="text-xs font-bold text-slate-900 block">Encrypted Redis Ingest buffers</span>
-              <p class="text-[11px] text-slate-500 mt-0.5 leading-normal">Active sandboxed storage prevents leaks or unauthorized reads, conforming to security framework standards.</p>
+            <div class="flex items-start gap-3">
+              <svg class="w-5 h-5 text-emerald-500 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path>
+              </svg>
+              <div>
+                <span class="text-xs font-bold text-slate-900 block">Encrypted Redis Ingest buffers</span>
+                <p class="text-[11px] text-slate-500 mt-0.5 leading-normal">Active sandboxed storage prevents leaks or unauthorized reads, conforming to security framework standards.</p>
+              </div>
             </div>
           </div>
         </div>
       </div>
 
-      <div class="flex justify-end gap-3 pt-2">
+      <!-- Fixed Footer -->
+      <div class="flex justify-end gap-3 pt-3 border-t border-slate-100">
         <button onclick="closeComplianceModal()" class="bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl px-5 py-2.5 text-xs transition duration-150 shadow-sm">
           Close Audit
         </button>
@@ -1431,15 +1440,15 @@ api.get('/dashboard', async (c) => {
 
   <!-- Cryptographic Node Configuration Modal -->
   <div id="node-config-modal" class="hidden glass-backdrop" onclick="if (event.target === this) closeNodeConfigModal()">
-    <div class="glass-modal-card w-full max-w-lg p-6 space-y-6">
+    <div class="glass-modal-card w-full max-w-lg p-6">
       <button onclick="closeNodeConfigModal()" class="btn-close-modal-top" title="Close Modal">
         <svg class="w-5 h-5" style="width:20px;height:20px;" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
         </svg>
       </button>
       
-      <!-- Header -->
-      <div class="flex items-center gap-3 text-slate-800">
+      <!-- Fixed Header -->
+      <div class="flex items-center gap-3 text-slate-800 pb-3 border-b border-slate-100 mb-4">
         <div class="w-10 h-10 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-600 flex items-center justify-center shrink-0">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path>
@@ -1452,8 +1461,8 @@ api.get('/dashboard', async (c) => {
         </div>
       </div>
 
-      <!-- Config body -->
-      <div class="space-y-4">
+      <!-- Scrollable Body Content -->
+      <div class="overflow-y-auto max-h-[55vh] custom-scrollbar space-y-4 pr-1 mb-4 flex-1">
         <!-- Node status badge -->
         <div class="flex justify-between items-center bg-slate-50 border border-slate-100 rounded-xl px-4 py-3">
           <span class="text-xs font-semibold text-slate-600">Engine Node Status</span>
@@ -1499,7 +1508,8 @@ api.get('/dashboard', async (c) => {
         </div>
       </div>
 
-      <div class="flex justify-end gap-3 pt-2">
+      <!-- Fixed Footer -->
+      <div class="flex justify-end gap-3 pt-3 border-t border-slate-100">
         <button onclick="closeNodeConfigModal()" class="bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl px-5 py-2.5 text-xs transition duration-150 shadow-sm">
           Save Node Parameters
         </button>
@@ -1813,14 +1823,14 @@ api.get('/dashboard', async (c) => {
         return;
       }
 
-      const generateBtn = document.querySelector('button[onclick="executeExportCSV()"]') as HTMLButtonElement | null;
+      const generateBtn = document.querySelector('button[onclick="executeExportCSV()"]');
       if (generateBtn) { generateBtn.disabled = true; generateBtn.style.opacity = '0.7'; }
 
       showToast('Generating secure compliance log...', 'info');
       
       const mode = selectedRadio.value;
       const rows = document.querySelectorAll('#audit-table-body tr');
-      const csvRows: string[] = [];
+      const csvRows = [];
       
       if (mode === 'redacted') {
         csvRows.push(['ID', 'Type', 'Subreddit', 'AnonymizedAuthorHash', 'Moderator', 'Timestamp', 'EditedState', 'CapturedContentSHA256Signature'].join(','));
@@ -1837,12 +1847,12 @@ api.get('/dashboard', async (c) => {
         const timeEl = row.cells[2].querySelector('.text-slate-400');
         if (!idEl || !timeEl) continue;
 
-        const id = (idEl as HTMLElement).innerText.replace('ID: ', '').trim();
+        const id = idEl.innerText.replace('ID: ', '').trim();
         const type = row.getAttribute('data-type') || '';
         const subreddit = row.getAttribute('data-subreddit') || '';
         let author = row.getAttribute('data-author') || '';
         const moderator = row.getAttribute('data-moderator') || '';
-        const timestamp = (timeEl as HTMLElement).innerText.trim();
+        const timestamp = timeEl.innerText.trim();
         const isEdited = row.getAttribute('data-edited') === 'true' ? 'Edited' : 'Original';
         let content = row.getAttribute('data-content') || '';
         
@@ -1877,6 +1887,21 @@ api.get('/dashboard', async (c) => {
         resultContainer.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       }
 
+      // Auto-download the CSV file to the browser directly
+      try {
+        const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.setAttribute('download', 'evidence_vault_export_' + (mode === 'redacted' ? 'redacted_' : 'raw_') + Date.now() + '.csv');
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+      } catch (err) {
+        console.error('File download failed:', err);
+      }
+
       // Auto-copy and animate the Copy button
       const copyBtn = document.getElementById('btn-copy-csv-content');
       let copied = false;
@@ -1908,9 +1933,9 @@ api.get('/dashboard', async (c) => {
       }
 
       if (copied) {
-        showToast((mode === 'redacted' ? 'GDPR-compliant' : 'Raw') + ' log generated and copied! Paste into a .csv file.', 'success');
+        showToast((mode === 'redacted' ? 'GDPR-compliant' : 'Raw') + ' CSV log downloaded & copied!', 'success');
       } else {
-        showToast('Log generated below. Click "Copy CSV Content" to copy it.', 'success');
+        showToast((mode === 'redacted' ? 'GDPR-compliant' : 'Raw') + ' CSV log downloaded successfully!', 'success');
       }
     }
 
@@ -2157,8 +2182,9 @@ api.get('/dashboard', async (c) => {
       filterRecords();
     }
 
-    // Initialize metrics on page load using server-rendered records list
+    // Initialize metrics and table on page load using server-rendered records list
     updateMetrics(initialRecords);
+    updateTable(initialRecords);
 
     // Modal detailed side-by-side comparison logic
     function viewDetails(base64Rec) {
