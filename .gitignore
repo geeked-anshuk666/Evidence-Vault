@@ -1,0 +1,10 @@
+node_modules
+.DS_Store
+dist
+.env
+
+.github/
+.prettierrc
+docs/
+graphify-out/
+meta_docs/
