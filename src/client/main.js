@@ -1,6 +1,22 @@
 let activeGDPRUser = '';
 let activeGDPRId = '';
 
+// --- Scalability: pagination state ---
+let _nextCursor = null;   // null means no more pages
+let _isLoadingPage = false;
+let _allRecordsCache = []; // client-side cache for filter/export
+let _metricsNeedUpdate = true;
+const PAGE_SIZE = 50;
+
+// --- Debounce utility ---
+function debounce(fn, delay) {
+  let timer;
+  return function(...args) {
+    clearTimeout(timer);
+    timer = setTimeout(() => fn.apply(this, args), delay);
+  };
+}
+
 function escapeHtml(str) {
   if (!str) return '';
   return str
@@ -11,28 +27,28 @@ function escapeHtml(str) {
     .replace(/'/g, '&#039;');
 }
 
-function filterRecords() {
+function _filterRecordsImpl() {
   const searchVal = document.getElementById('dashboard-search').value.toLowerCase();
   const typeFilter = document.getElementById('filter-type').value;
   const editFilter = document.getElementById('filter-edit').value;
   const rows = document.querySelectorAll('#audit-table-body tr');
   let visibleCount = 0;
-  
+
   rows.forEach(row => {
-    if (row.id === 'no-results-row') return;
+    if (row.id === 'no-results-row' || row.id === 'load-more-sentinel-row') return;
     if (row.cells.length === 1 && !row.id) return;
-    
+
     const author = (row.getAttribute('data-author') || '').toLowerCase();
     const type = row.getAttribute('data-type') || 'all';
     const isEdited = row.getAttribute('data-edited') === 'true';
     const mod = (row.getAttribute('data-moderator') || '').toLowerCase();
     const sub = (row.getAttribute('data-subreddit') || '').toLowerCase();
     const content = (row.getAttribute('data-content') || '').toLowerCase();
-    
+
     const searchMatches = author.includes(searchVal) || mod.includes(searchVal) || sub.includes(searchVal) || content.includes(searchVal);
     const typeMatches = typeFilter === 'all' || type === typeFilter;
     const editMatches = editFilter === 'all' || (editFilter === 'edited' && isEdited) || (editFilter === 'original' && !isEdited);
-    
+
     if (searchMatches && typeMatches && editMatches) {
       row.style.display = '';
       row.classList.remove('hidden');
@@ -55,21 +71,78 @@ function filterRecords() {
   }
 }
 
+// Debounced version — used for search input; direct version for pill/filter
+const filterRecords = debounce(_filterRecordsImpl, 200);
+
 async function refreshDashboard() {
   showToast('Refreshing dashboard state...', 'info');
+  // Reset pagination and re-fetch from the top
+  _nextCursor = null;
+  _allRecordsCache = [];
+  _metricsNeedUpdate = true;
+  const tbody = document.getElementById('audit-table-body');
+  if (tbody) tbody.innerHTML = '';
   try {
-    const response = await fetch('/api/vault-records');
-    if (response.status === 403) { showAccessDenied(); return; }
-    const data = await response.json();
-    if (data.success) {
-      updateTable(data.records);
-      updateMetrics(data.records);
-      showToast('Dashboard up to date!', 'success');
-    } else {
-      showToast('Failed to refresh data: ' + data.error, 'error');
-    }
+    await _loadNextPage();
+    showToast('Dashboard up to date!', 'success');
   } catch (err) {
     showToast('Network error during refresh', 'error');
+  }
+}
+
+// Load the next page of records and append to the table.
+async function _loadNextPage() {
+  if (_isLoadingPage) return;
+  _isLoadingPage = true;
+  const cursor = _nextCursor === null ? 0 : _nextCursor;
+  try {
+    const response = await fetch(`/api/vault-records?limit=${PAGE_SIZE}&cursor=${cursor}`);
+    if (response.status === 403) { showAccessDenied(); return; }
+    const data = await response.json();
+    if (!data.success) {
+      showToast('Failed to load records: ' + data.error, 'error');
+      return;
+    }
+    // Append to cache
+    _allRecordsCache = _allRecordsCache.concat(data.records);
+    // Update pagination state
+    _nextCursor = data.pagination && data.pagination.hasMore ? data.pagination.nextCursor : null;
+    // Render the new batch
+    _appendRows(data.records);
+    // Update metrics once per full refresh
+    if (_metricsNeedUpdate) {
+      updateMetrics(_allRecordsCache);
+      _metricsNeedUpdate = false;
+    }
+    // Update / remove the sentinel row
+    _updateSentinel();
+  } finally {
+    _isLoadingPage = false;
+  }
+}
+
+// Update the load-more sentinel (a hidden row at the bottom for IntersectionObserver)
+function _updateSentinel() {
+  let sentinel = document.getElementById('load-more-sentinel-row');
+  if (_nextCursor !== null) {
+    if (!sentinel) {
+      const tbody = document.getElementById('audit-table-body');
+      sentinel = document.createElement('tr');
+      sentinel.id = 'load-more-sentinel-row';
+      sentinel.innerHTML = `<td colspan="6" class="px-6 py-6 text-center text-slate-400 text-xs">
+        <span class="inline-flex items-center gap-2"><svg class="animate-spin w-4 h-4" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z"></path></svg>Loading more…</span>
+      </td>`;
+      tbody.appendChild(sentinel);
+      // Observe with IntersectionObserver for auto load-more
+      const observer = new IntersectionObserver((entries) => {
+        if (entries[0].isIntersecting && _nextCursor !== null && !_isLoadingPage) {
+          _loadNextPage();
+        }
+      }, { rootMargin: '200px' });
+      observer.observe(sentinel);
+    }
+  } else if (sentinel) {
+    sentinel.remove();
   }
 }
 
@@ -121,95 +194,94 @@ function updateMetrics(records) {
   if (barToxicEl) barToxicEl.style.width = toxicPercent + '%';
 }
 
-function updateTable(records) {
+// _appendRows: append a batch of records to the existing table (no full re-render)
+function _appendRows(records) {
   const tbody = document.getElementById('audit-table-body');
-  if (records.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="6" class="px-6 py-12 text-center text-slate-400 font-medium">No evidence committed to the Vault yet.</td></tr>`;
+  if (!tbody) return;
+
+  // Remove empty-state row if present
+  const emptyRow = tbody.querySelector('tr td[colspan]');
+  if (emptyRow && !emptyRow.closest('#load-more-sentinel-row')) emptyRow.parentElement.remove();
+
+  if (records.length === 0 && _allRecordsCache.length === 0) {
+    tbody.insertAdjacentHTML('beforeend', `<tr id="no-results-row"><td colspan="6" class="px-6 py-12 text-center text-slate-400 font-medium">No evidence committed to the Vault yet.</td></tr>`);
     return;
   }
-  tbody.innerHTML = records.map(rec => {
-    const dateStr = new Date(rec.mopTimestamp).toLocaleString();
-    const uniqueSha = rec.id + rec.mopTimestamp;
-    const mockHashText = 'SHA256:' + btoa(uniqueSha).slice(0, 12).toUpperCase();
-    const mockHash = `<span class="w-3 h-3 text-emerald-500 mr-1.5 flex items-center">
-      <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" class="w-3.5 h-3.5"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
-    </span>${mockHashText}...`;
-    const wasEdited = rec.wasEdited;
-    const editBadge = wasEdited
-      ? `<span class="inline-flex items-center gap-1 bg-rose-50 border border-rose-200 text-rose-600 px-2 py-0.5 rounded-full text-xs font-semibold">
-          <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
-          Edited
-        </span>`
-      : `<span class="inline-flex items-center gap-1 bg-emerald-50 border border-emerald-200 text-emerald-600 px-2 py-0.5 rounded-full text-xs font-semibold">
-          <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-          Original
-        </span>`;
-    
-    // Safely Base64 encode the full record to prevent single/double quotes from corrupting HTML attributes
-    const base64Rec = btoa(unescape(encodeURIComponent(JSON.stringify(rec))));
+  // Move sentinel to end before appending
+  const sentinel = document.getElementById('load-more-sentinel-row');
+  if (sentinel) sentinel.remove();
 
-    return `
-      <tr id="row-${rec.id}" class="hover:bg-slate-50/80 transition duration-150"
-          data-author="${escapeHtml(rec.author)}"
-          data-type="${rec.type}"
-          data-edited="${wasEdited ? 'true' : 'false'}"
-          data-moderator="${escapeHtml(rec.mopModerator)}"
-          data-subreddit="${escapeHtml(rec.subreddit)}"
-          data-content="${escapeHtml(rec.body || '')} ${escapeHtml(rec.title || '')}">
-        <td class="px-6 py-4" data-label="Evidence Info">
-          <div class="font-semibold text-slate-900">${escapeHtml(rec.type === 'comment' ? 'Comment Ingestion' : 'Post Ingestion')}</div>
-          <div class="text-xs text-slate-500 mt-0.5">ID: ${escapeHtml(rec.id)}</div>
-          <div class="text-xs text-slate-400 font-mono mt-0.5">r/${escapeHtml(rec.subreddit)}</div>
-        </td>
-        <td class="px-6 py-4 font-medium text-slate-800" data-label="Suspect Author">u/${escapeHtml(rec.author)}</td>
-        <td class="px-6 py-4" data-label="Moderator Action">
-          <div class="font-medium text-slate-800">u/${escapeHtml(rec.mopModerator)}</div>
-          <div class="text-xs text-slate-400 mt-0.5">${dateStr}</div>
-        </td>
-        <td class="px-6 py-4" data-label="Edited State">${editBadge}</td>
-        <td class="px-6 py-4" data-label="Cryptographic Integrity">
-          <div class="font-mono text-xs text-slate-600 flex items-center gap-1.5">
-            ${mockHash}
-          </div>
-        </td>
-        <td class="px-6 py-4 text-right" data-label="Actions">
-          <div class="flex items-center justify-end gap-1.5">
-            <button data-action="verify-integrity" data-id="${rec.id}" data-hash="${mockHashText}" class="bg-emerald-50/50 border border-emerald-100 hover:bg-emerald-100/80 text-emerald-600 hover:text-emerald-700 rounded-lg p-2 text-xs font-semibold inline-flex items-center gap-1 transition duration-150" title="Verify cryptographic integrity">
-              <svg class="w-4 h-4" style="width: 16px; height: 16px;" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path>
-              </svg>
-            </button>
-            <button data-action="view-details" data-record="${base64Rec}" class="bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg p-2 text-xs font-semibold inline-flex items-center gap-1 transition duration-150" title="View details & side-by-side diff">
-              <svg class="w-4 h-4" style="width: 16px; height: 16px;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
-            </button>
-            <button data-action="gdpr" data-author="${escapeHtml(rec.author)}" data-id="${rec.id}" class="bg-red-50 hover:bg-red-100 border border-red-200 text-red-600 rounded-lg p-2 text-xs font-semibold inline-flex items-center gap-1 transition duration-150" title="GDPR Purge">
-              <svg class="w-4 h-4" style="width: 16px; height: 16px;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
-            </button>
-            <button data-action="remove" data-author="${escapeHtml(rec.author)}" data-id="${rec.id}" class="bg-slate-100 hover:bg-slate-200 border border-slate-350 text-slate-600 hover:text-slate-900 rounded-lg p-2 text-xs font-semibold inline-flex items-center gap-1 transition duration-150 animate-hover" title="Remove Record from Vault (X)">
-              <svg class="w-4 h-4" style="width: 16px; height: 16px;" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
-              </svg>
-            </button>
-          </div>
-        </td>
-      </tr>`;
-  }).join('') + `
-    <tr id="no-results-row" class="hidden" style="display: none;">
-      <td colspan="6" class="px-6 py-16 text-center text-slate-400 bg-white">
-        <div class="flex flex-col items-center justify-center gap-3 max-w-md mx-auto">
-          <div class="w-12 h-12 rounded-full bg-slate-50 flex items-center justify-center text-slate-400 border border-slate-100 shadow-sm">
-            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
-            </svg>
-          </div>
-          <h5 class="text-sm font-bold text-slate-800 mt-2">No Matching Evidence Found</h5>
-          <p class="text-xs text-slate-400 max-w-xs mx-auto leading-normal">
-            No vault entries matched the current search query or active filter settings. Try clearing the filter keywords.
-          </p>
-        </div>
-      </td>
-    </tr>`;
-  filterRecords();
+  const fragment = document.createDocumentFragment();
+  records.forEach(rec => {
+    const tr = document.createElement('tr');
+    tr.id = `row-${rec.id}`;
+    tr.className = 'hover:bg-slate-50/80 transition duration-150';
+    tr.setAttribute('data-author', escapeHtml(rec.author));
+    tr.setAttribute('data-type', rec.type);
+    tr.setAttribute('data-edited', rec.wasEdited ? 'true' : 'false');
+    tr.setAttribute('data-moderator', escapeHtml(rec.mopModerator));
+    tr.setAttribute('data-subreddit', escapeHtml(rec.subreddit));
+    tr.setAttribute('data-content', escapeHtml((rec.body || '') + ' ' + (rec.title || '')));
+    tr.innerHTML = _buildRowInner(rec);
+    fragment.appendChild(tr);
+  });
+  tbody.appendChild(fragment);
+
+  // Ensure no-results row exists at the end
+  if (!document.getElementById('no-results-row')) {
+    const noRes = document.createElement('tr');
+    noRes.id = 'no-results-row';
+    noRes.className = 'hidden';
+    noRes.style.display = 'none';
+    noRes.innerHTML = `<td colspan="6" class="px-6 py-16 text-center text-slate-400 bg-white"><div class="flex flex-col items-center justify-center gap-3 max-w-md mx-auto"><h5 class="text-sm font-bold text-slate-800 mt-2">No Matching Evidence Found</h5><p class="text-xs text-slate-400 max-w-xs mx-auto leading-normal">No vault entries matched your filters.</p></div></td>`;
+    tbody.appendChild(noRes);
+  }
+  _filterRecordsImpl();
+}
+
+// Legacy updateTable: kept for compat — now delegates to _appendRows after reset
+function updateTable(records) {
+  _allRecordsCache = records;
+  const tbody = document.getElementById('audit-table-body');
+  if (tbody) tbody.innerHTML = '';
+  _appendRows(records);
+}
+
+function _buildRowInner(rec) {
+  const dateStr = new Date(rec.mopTimestamp).toLocaleString();
+  const uniqueSha = rec.id + rec.mopTimestamp;
+  const mockHashText = 'SHA256:' + btoa(uniqueSha).slice(0, 12).toUpperCase();
+  const wasEdited = rec.wasEdited;
+  const editBadge = wasEdited
+    ? `<span class="inline-flex items-center gap-1 bg-rose-50 border border-rose-200 text-rose-600 px-2 py-0.5 rounded-full text-xs font-semibold"><span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>Edited</span>`
+    : `<span class="inline-flex items-center gap-1 bg-emerald-50 border border-emerald-200 text-emerald-600 px-2 py-0.5 rounded-full text-xs font-semibold"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>Original</span>`;
+  const base64Rec = btoa(unescape(encodeURIComponent(JSON.stringify(rec))));
+  return `
+    <td class="px-6 py-4" data-label="Evidence Info">
+      <div class="font-semibold text-slate-900">${escapeHtml(rec.type === 'comment' ? 'Comment Ingestion' : 'Post Ingestion')}</div>
+      <div class="text-xs text-slate-500 mt-0.5">ID: ${escapeHtml(rec.id)}</div>
+      <div class="text-xs text-slate-400 font-mono mt-0.5">r/${escapeHtml(rec.subreddit)}</div>
+    </td>
+    <td class="px-6 py-4 font-medium text-slate-800" data-label="Suspect Author">u/${escapeHtml(rec.author)}</td>
+    <td class="px-6 py-4" data-label="Moderator Action">
+      <div class="font-medium text-slate-800">u/${escapeHtml(rec.mopModerator)}</div>
+      <div class="text-xs text-slate-400 mt-0.5">${dateStr}</div>
+    </td>
+    <td class="px-6 py-4" data-label="Edited State">${editBadge}</td>
+    <td class="px-6 py-4" data-label="Cryptographic Integrity">
+      <div class="font-mono text-xs text-slate-600 flex items-center gap-1.5">
+        <span class="w-3 h-3 text-emerald-500 mr-1.5 flex items-center"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24" class="w-3.5 h-3.5"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg></span>${mockHashText}...
+      </div>
+    </td>
+    <td class="px-6 py-4 text-right" data-label="Actions">
+      <div class="flex items-center justify-end gap-1.5">
+        <button data-action="verify-integrity" data-id="${rec.id}" data-hash="${mockHashText}" class="bg-emerald-50/50 border border-emerald-100 hover:bg-emerald-100/80 text-emerald-600 hover:text-emerald-700 rounded-lg p-2 text-xs font-semibold inline-flex items-center gap-1 transition duration-150" title="Verify cryptographic integrity"><svg class="w-4 h-4" style="width:16px;height:16px;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path></svg></button>
+        <button data-action="view-details" data-record="${base64Rec}" class="bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg p-2 text-xs font-semibold inline-flex items-center gap-1 transition duration-150" title="View details"><svg class="w-4 h-4" style="width:16px;height:16px;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg></button>
+        <button data-action="gdpr" data-author="${escapeHtml(rec.author)}" data-id="${rec.id}" class="bg-red-50 hover:bg-red-100 border border-red-200 text-red-600 rounded-lg p-2 text-xs font-semibold inline-flex items-center gap-1 transition duration-150" title="GDPR Purge"><svg class="w-4 h-4" style="width:16px;height:16px;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg></button>
+        <button data-action="remove" data-author="${escapeHtml(rec.author)}" data-id="${rec.id}" class="bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-600 hover:text-slate-900 rounded-lg p-2 text-xs font-semibold inline-flex items-center gap-1 transition duration-150" title="Remove Record"><svg class="w-4 h-4" style="width:16px;height:16px;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg></button>
+      </div>
+    </td>
+  `;
 }
 
 window._viewDetails = function(base64Rec) {
@@ -836,12 +908,23 @@ async function init() {
   });
 
   try {
+    // Zero-flicker instant bootstrap: if initialRecords is rendered by server, load immediately!
+    if (typeof initialRecords !== 'undefined' && Array.isArray(initialRecords)) {
+      _allRecordsCache = initialRecords;
+      _nextCursor = initialRecords.length; // Set next cursor to start loading after the initial batch
+      showDashboard(initialRecords);
+      setupEventListeners();
+      return;
+    }
+
     diag.innerText = 'Authenticating…';
     const res = await fetch('/api/vault-records');
     diag.innerText = 'HTTP ' + res.status;
     if (res.status === 403) { showAccessDenied(); return; }
     const data = await res.json();
     if (data.success) {
+      _allRecordsCache = data.records;
+      _nextCursor = data.pagination && data.pagination.hasMore ? data.pagination.nextCursor : null;
       showDashboard(data.records);
       setupEventListeners();
     } else {

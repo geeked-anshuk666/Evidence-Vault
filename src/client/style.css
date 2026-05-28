@@ -52,7 +52,7 @@ body {
 }
 
 /* Color Utility Class Mappings - Clean Slate Swiss aesthetics */
-.text-white { color: var(--text) !important; }
+.text-white { color: #FFFFFF !important; }
 .text-gray-200 { color: #1E293B !important; }
 .text-gray-300 { color: #334155 !important; }
 .text-gray-400 { color: var(--text-muted) !important; }
@@ -162,7 +162,7 @@ button {
   display: flex !important;
 }
 .glass-modal-card {
-  background: rgba(255, 255, 255, 0.78) !important;
+  background: rgba(255, 255, 255, 0.92) !important;
   backdrop-filter: blur(25px) saturate(190%) !important;
   -webkit-backdrop-filter: blur(25px) saturate(190%) !important;
   border: 1px solid rgba(255, 255, 255, 0.5) !important;
