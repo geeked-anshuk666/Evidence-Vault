@@ -5,6 +5,5 @@ dist
 
 .github/
 .prettierrc
-docs/
 graphify-out/
 meta_docs/
